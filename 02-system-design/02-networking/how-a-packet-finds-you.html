@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How a packet finds your device</title>
+<style>
+  :root {
+    --paper: #f5efe3;
+    --card: #fffaf0;
+    --ink: #1e2933;
+    --muted: #574f45;
+    --line: #d6c9b0;
+    --red: #a3261d;
+    --red-soft: #f8e3df;
+    --blue: #1c4a80;
+    --blue-soft: #e2eaf4;
+    --serif: Georgia, "Times New Roman", serif;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, Consolas, "Cascadia Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 17px/1.6 var(--sans);
+  }
+  main { max-width: 1040px; margin: 0 auto; padding: 40px 20px 80px; }
+  h1, h2, h3 { font-family: var(--serif); line-height: 1.25; margin: 0 0 12px; }
+  h1 { font-size: clamp(30px, 5vw, 44px); }
+  h2 { font-size: 28px; margin-top: 64px; }
+  h3 { font-size: 20px; }
+  p { margin: 0 0 12px; }
+  code, .addr { font-family: var(--mono); font-size: 0.92em; }
+  .lead { font-size: 19px; max-width: 680px; color: var(--muted); }
+
+  .idea {
+    margin-top: 28px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+  .letter {
+    background: var(--card);
+    border: 1px solid var(--line);
+    padding: 22px 24px;
+    position: relative;
+  }
+  .letter h3 { margin-bottom: 10px; }
+  .letter ol { margin: 0; padding-left: 22px; }
+  .letter li { margin-bottom: 6px; }
+  .letter.diff { border: 2px solid var(--red); }
+  .letter.diff h3 { color: var(--red); }
+
+  .postmark {
+    display: inline-grid;
+    place-items: center;
+    width: 30px; height: 30px;
+    border: 2px solid currentColor;
+    border-radius: 50%;
+    font: 700 13px/1 var(--sans);
+    flex: none;
+  }
+
+  .sim-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: center;
+    justify-content: space-between;
+    margin: 18px 0 16px;
+  }
+  .device-pick { border: 0; padding: 0; margin: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .device-pick legend { float: left; margin-right: 8px; font-weight: 600; }
+  .device-pick label {
+    display: inline-flex; align-items: center; gap: 8px;
+    min-height: 44px; padding: 0 16px;
+    border: 1px solid var(--line); background: var(--card);
+    cursor: pointer;
+  }
+  .device-pick input { accent-color: var(--blue); width: 18px; height: 18px; margin: 0; }
+  .device-pick label:has(input:checked) { border-color: var(--blue); background: var(--blue-soft); font-weight: 600; }
+  .device-pick label:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
+
+  .route {
+    list-style: none; margin: 0; padding: 0;
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 8px;
+  }
+  .route li {
+    background: var(--card);
+    border: 1px solid var(--line);
+    padding: 10px;
+    display: flex; gap: 10px; align-items: flex-start;
+    min-width: 0;
+    color: var(--muted);
+  }
+  .route li .postmark { color: var(--line); }
+  .route li strong { display: block; color: var(--ink); font-size: 15px; line-height: 1.3; }
+  .route li .addr { font-size: 12.5px; overflow-wrap: anywhere; }
+  .route li.here { border: 2px solid var(--blue); background: var(--blue-soft); }
+  .route li.here .postmark { color: var(--blue); }
+
+  .dir {
+    margin: 14px 0 0;
+    padding: 8px 14px;
+    font-weight: 600;
+    display: inline-block;
+    border: 1px solid currentColor;
+  }
+  .dir.out { color: var(--blue); }
+  .dir.back { color: var(--red); }
+
+  .step {
+    margin-top: 14px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    padding: 24px;
+  }
+  .step-title { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
+  .step-title .postmark { color: var(--red); width: 40px; height: 40px; font-size: 15px; transform: rotate(-8deg); }
+  .step-title h3 { margin: 0; font-size: 23px; }
+  .step-text { max-width: 720px; }
+  .step-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 24px;
+    margin-top: 18px;
+  }
+  .panel-label { font-size: 14px; font-weight: 700; color: var(--muted); margin-bottom: 8px; }
+
+  .envelope {
+    border: 1px solid var(--ink);
+    background: #fff;
+    padding: 16px;
+    position: relative;
+  }
+  .sticker {
+    border: 2px dashed var(--muted);
+    padding: 8px 12px;
+    margin-bottom: 14px;
+    background: #fbf6ea;
+  }
+  .sticker .cap { font-size: 13px; font-weight: 700; color: var(--muted); }
+  .env-row { display: grid; grid-template-columns: 64px 1fr; gap: 8px; padding: 6px 0; align-items: baseline; }
+  .env-row > span:first-child { font-weight: 700; }
+  .val { font-family: var(--mono); font-size: 15px; overflow-wrap: anywhere; }
+  .part { padding: 1px 4px; }
+  .part.read { background: var(--blue-soft); outline: 2px solid var(--blue); }
+  .part.changed { background: var(--red-soft); outline: 2px solid var(--red); }
+  .key { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; font-size: 14px; }
+  .key span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 16px; height: 16px; display: inline-block; }
+  .swatch.read { background: var(--blue-soft); outline: 2px solid var(--blue); }
+  .swatch.changed { background: var(--red-soft); outline: 2px solid var(--red); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 15px; background: #fff; }
+  th, td { text-align: left; padding: 8px 10px; border: 1px solid var(--line); vertical-align: top; }
+  th { background: #efe6d3; font-size: 14px; }
+  td.mono { font-family: var(--mono); overflow-wrap: break-word; }
+  tr.match td { background: var(--blue-soft); font-weight: 600; }
+  tr.match td:last-child::after { content: "  \2190 used"; color: var(--blue); font-family: var(--sans); white-space: nowrap; }
+  tr.also td { color: var(--muted); }
+  tr.also td:last-child::after { content: "  (matches, less specific)"; font-family: var(--sans); font-size: 13px; }
+  .no-table { padding: 14px; border: 1px dashed var(--line); color: var(--muted); }
+
+  .controls { display: flex; gap: 10px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
+  button {
+    font: 600 16px/1 var(--sans);
+    min-height: 44px; padding: 0 20px;
+    border: 2px solid var(--ink);
+    background: var(--card); color: var(--ink);
+    cursor: pointer;
+  }
+  button.primary { background: var(--ink); color: var(--paper); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+  .count { color: var(--muted); font-size: 15px; }
+  .hint { color: var(--muted); font-size: 14px; }
+
+  .fade { animation: fade 160ms ease-out; }
+  @keyframes fade { from { opacity: 0.35; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .fade { animation: none; } }
+
+  .bgp { counter-reset: b; list-style: none; padding: 0; margin: 16px 0 0; max-width: 760px; }
+  .bgp li { counter-increment: b; display: flex; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .bgp li::before {
+    content: counter(b);
+    display: inline-grid; place-items: center;
+    width: 30px; height: 30px; flex: none;
+    border: 2px solid var(--blue); border-radius: 50%;
+    color: var(--blue); font-weight: 700; font-size: 14px;
+  }
+
+  .ticket-box { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; margin-top: 16px; }
+  .ticket-form { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-top: 8px; }
+  .ticket-form label { display: block; font-weight: 600; margin-bottom: 4px; }
+  .ticket-form input {
+    font: 16px var(--mono); min-height: 44px; width: 160px; padding: 0 12px;
+    border: 2px solid var(--ink); background: #fff; color: var(--ink);
+  }
+  .result { margin-top: 14px; padding: 14px; border: 2px solid var(--line); background: var(--card); min-height: 56px; }
+  .result.ok { border-color: var(--blue); }
+  .result.drop { border-color: var(--red); }
+  .result.empty { color: var(--muted); border-style: dashed; }
+
+  .map td:first-child { font-weight: 600; }
+  footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+
+  @media (max-width: 820px) {
+    .idea, .step-grid, .ticket-box { grid-template-columns: 1fr; }
+    .route { grid-template-columns: repeat(3, 1fr); }
+  }
+  @media (max-width: 480px) {
+    main { padding: 28px 14px 64px; }
+    .route { grid-template-columns: repeat(2, 1fr); }
+    .step { padding: 16px; }
+    .env-row { grid-template-columns: 52px 1fr; }
+    th, td { padding: 6px 7px; font-size: 14px; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<h1>How a packet finds your device</h1>
+<p class="lead">No hub on the internet knows the full road to your laptop. Each hub knows only one thing: which door to use next. This page shows each hop, one step at a time.</p>
+
+<div class="idea">
+  <div class="letter">
+    <h3>A letter to John</h3>
+    <ol>
+      <li>You write: John, A Street, Singapore.</li>
+      <li>The Jakarta hub reads only "Singapore". It sends the letter to the airport.</li>
+      <li>The Singapore hub reads only "A Street". It sends the letter to the east depot.</li>
+      <li>Only the last postman reads "John".</li>
+    </ol>
+  </div>
+  <div class="letter diff">
+    <h3>The internet: one difference</h3>
+    <ol>
+      <li>Hubs work the same way. Each hub reads the address and picks the next door.</li>
+      <li>But the envelope does not say "laptop" or "phone".</li>
+      <li>It says only your house address and a <strong>ticket number</strong>.</li>
+      <li>Your router (the front desk) keeps a logbook. The logbook says which device owns each ticket.</li>
+    </ol>
+  </div>
+</div>
+
+<h2 id="sim">Follow one letter, hop by hop</h2>
+<p>You send a request from your device to your VPS. Then the VPS replies. Use <strong>Next</strong> or the arrow keys.</p>
+
+<div class="sim-head">
+  <fieldset class="device-pick">
+    <legend>Send from:</legend>
+    <label><input type="radio" name="device" value="laptop" checked> Laptop</label>
+    <label><input type="radio" name="device" value="phone"> Phone</label>
+  </fieldset>
+  <span class="hint">Change the device. See which ticket and row change.</span>
+</div>
+
+<ol class="route" id="route" aria-label="Hops"></ol>
+<p class="dir" id="dir"></p>
+
+<section class="step" id="step" aria-live="polite">
+  <div class="step-title"><span class="postmark" id="step-num"></span><h3 id="step-title"></h3></div>
+  <div class="step-text" id="step-text"></div>
+  <div class="step-grid">
+    <div>
+      <div class="panel-label">The letter at this hop</div>
+      <div class="envelope" id="envelope"></div>
+      <div class="key">
+        <span><i class="swatch read"></i> This hop reads it</span>
+        <span><i class="swatch changed"></i> This hop writes or changes it</span>
+      </div>
+    </div>
+    <div>
+      <div class="panel-label" id="table-title"></div>
+      <div id="table"></div>
+    </div>
+  </div>
+  <div class="controls">
+    <button type="button" id="prev">Back</button>
+    <button type="button" class="primary" id="next">Next hop</button>
+    <span class="count" id="count"></span>
+  </div>
+</section>
+
+<h2 id="bgp">How does a hub get its table?</h2>
+<p>Nobody types these rows by hand. Hubs tell their neighbors what they can reach. The name of this system is <strong>BGP</strong>.</p>
+<ol class="bgp">
+  <li><span>Your ISP tells its neighbors: "I deliver all addresses from <code>203.0.113.0</code> to <code>203.0.113.255</code>." The short name for this block is <code>203.0.113.0/24</code>.</span></li>
+  <li><span>The backbone hub writes a row: <code>203.0.113.0/24</code> goes to the ISP hub. Then it tells its own neighbors: "Send <code>203.0.113.0/24</code> to me."</span></li>
+  <li><span>The VPS provider hub writes a row: <code>203.0.113.0/24</code> goes to the backbone hub.</span></li>
+  <li><span>The VPS provider does the same for its own block, <code>198.51.100.0/24</code>. So the road works in both directions.</span></li>
+  <li><span>If a link breaks, the hubs send new messages. They delete the bad row and use a different road.</span></li>
+</ol>
+<p style="margin-top:12px">A hub does not know the road after the next door. It only trusts that the next hub knows the next door. Every hub does this, so the letter arrives.</p>
+
+<h2 id="logbook">Try the front desk logbook</h2>
+<p>A letter arrives at your house address, <code>203.0.113.7</code>. The front desk reads only the ticket. Type a ticket number and see what the front desk does.</p>
+<div class="ticket-box">
+  <div>
+    <div class="panel-label">Logbook (NAT table) of your router</div>
+    <table>
+      <thead><tr><th>Ticket</th><th>Belongs to</th><th>Talks to</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">40001</td><td class="mono">Laptop 10.10.2.109 : 51000</td><td class="mono">198.51.100.10 : 22</td></tr>
+        <tr><td class="mono">40002</td><td class="mono">Phone 10.10.2.50 : 60000</td><td class="mono">198.51.100.10 : 22</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div>
+    <form class="ticket-form" id="ticket-form" novalidate>
+      <div>
+        <label for="ticket">Ticket on the letter</label>
+        <input id="ticket" inputmode="numeric" autocomplete="off" placeholder="40001">
+      </div>
+      <button type="submit" class="primary">Deliver the letter</button>
+    </form>
+    <div class="result empty" id="result" aria-live="polite">Type a ticket number. Try 40001, 40002, or 12345.</div>
+  </div>
+</div>
+
+<h2 id="words">Postal words and network words</h2>
+<table class="map">
+  <thead><tr><th>Postal word</th><th>Network word</th><th>Who reads it</th></tr></thead>
+  <tbody>
+    <tr><td>Country, city, street</td><td>Address block, for example <code>203.0.113.0/24</code></td><td>Every hub on the road</td></tr>
+    <tr><td>House address</td><td>Public IP, for example <code>203.0.113.7</code></td><td>Every hub on the road</td></tr>
+    <tr><td>Ticket number</td><td>Port, for example <code>40001</code></td><td>Only your router (NAT)</td></tr>
+    <tr><td>Front desk logbook</td><td>NAT table</td><td>Only your router</td></tr>
+    <tr><td>Sorting sign at a hub</td><td>Routing table</td><td>That hub</td></tr>
+    <tr><td>Hand-to label</td><td>MAC address</td><td>Only the next hop. Every hop puts on a new label.</td></tr>
+    <tr><td>"Who is in room 109?"</td><td>ARP</td><td>The last hub on each local network</td></tr>
+  </tbody>
+</table>
+
+<footer>
+  <p>Addresses from your network: <code>10.10.2.109</code> (your PC), <code>10.10.2.1</code> (your router). Example addresses: <code>10.10.2.50</code> (phone), <code>203.0.113.7</code> (house) and <code>198.51.100.10</code> (VPS). The last two come from blocks that are reserved for documentation.</p>
+</footer>
+
+</main>
+
+<script>
+const HOUSE = "203.0.113.7";
+const VPS = "198.51.100.10";
+const DEVICES = {
+  laptop: { key: "laptop", name: "Laptop", ip: "10.10.2.109", port: 51000, ticket: 40001, mac: "laptop MAC" },
+  phone:  { key: "phone",  name: "Phone",  ip: "10.10.2.50",  port: 60000, ticket: 40002, mac: "phone MAC" },
+};
+const NODES = (d) => [
+  { name: d.name, addr: d.ip },
+  { name: "Front desk (your router)", addr: "10.10.2.1 / " + HOUSE },
+  { name: "ISP hub", addr: "your ISP" },
+  { name: "Backbone hub", addr: "internet" },
+  { name: "VPS provider hub", addr: "198.51.100.1" },
+  { name: "VPS", addr: VPS },
+];
+
+function logbook(d) {
+  const rows = Object.values(DEVICES).map((x) => [String(x.ticket), `${x.name} ${x.ip} : ${x.port}`, `${VPS} : 22`]);
+  return { title: "Logbook (NAT table) of the front desk", head: ["Ticket", "Belongs to", "Talks to"], rows, match: d.key === "laptop" ? 0 : 1 };
+}
+
+function buildSteps(d) {
+  const other = d.key === "laptop" ? DEVICES.phone : DEVICES.laptop;
+  const out = (fromMac, toMac) => ({ macFrom: fromMac, macTo: toMac, toIp: VPS, toPort: 22, fromIp: HOUSE, fromPort: d.ticket });
+  const back = (fromMac, toMac) => ({ macFrom: fromMac, macTo: toMac, toIp: HOUSE, toPort: d.ticket, fromIp: VPS, fromPort: 22 });
+  const backbone = (match) => ({
+    title: "Routing table of the backbone hub",
+    head: ["Addresses", "Send to"],
+    rows: [["198.51.0.0/16", "Hub in another country"], ["198.51.100.0/24", "VPS provider hub"], ["203.0.113.0/24", "ISP hub"]],
+    match,
+    also: match === 1 ? 0 : -1,
+  });
+  return [
+    {
+      node: 0, dir: "out", title: `Your ${d.name.toLowerCase()} writes the letter`,
+      text: [
+        `You start an SSH connection to your VPS.`,
+        `The ${d.name.toLowerCase()} writes the VPS address and port 22 on the "To" line.`,
+        `It writes its own address and a random port, ${d.port}, on the "From" line.`,
+        `The VPS is not in your house. So the ${d.name.toLowerCase()} gives the letter to the front desk.`,
+      ],
+      env: { macFrom: d.mac, macTo: "front desk MAC", toIp: VPS, toPort: 22, fromIp: d.ip, fromPort: d.port },
+      read: ["toIp"], changed: ["mac", "toIp", "toPort", "fromIp", "fromPort"],
+      table: { title: `Routing table of the ${d.name.toLowerCase()}`, head: ["Addresses", "Send to"], rows: [["10.10.2.0/24 (my house)", "Direct, no hub"], ["Everything else (0.0.0.0/0)", "Front desk 10.10.2.1"]], match: 1 },
+    },
+    {
+      node: 1, dir: "out", title: "The front desk changes the sender and writes a ticket",
+      text: [
+        `The address ${d.ip} is private. It is not valid on the internet.`,
+        `So the front desk writes the house address, ${HOUSE}, on the "From" line.`,
+        `It also gives the letter a ticket number: ${d.ticket}.`,
+        `It writes this ticket in its logbook. Now it knows: ticket ${d.ticket} belongs to the ${d.name.toLowerCase()}.`,
+      ],
+      env: out("front desk MAC", "ISP hub MAC"),
+      read: [], changed: ["mac", "fromIp", "fromPort"],
+      table: logbook(d),
+    },
+    {
+      node: 2, dir: "out", title: 'The ISP hub reads only the "To" address',
+      text: [
+        `The hub does not read the ticket. It does not know about your ${d.name.toLowerCase()}.`,
+        `It compares ${VPS} with each row of its table.`,
+        `Only the last row matches. So the letter goes to the backbone hub.`,
+        `The hub puts a new hand-to label (MAC) on the letter.`,
+      ],
+      env: out("ISP hub MAC", "backbone MAC"),
+      read: ["toIp"], changed: ["mac"],
+      table: { title: "Routing table of the ISP hub", head: ["Addresses", "Send to"], rows: [["203.0.113.0/24", "Line to your house"], ["Everything else (0.0.0.0/0)", "Backbone hub"]], match: 1 },
+    },
+    {
+      node: 3, dir: "out", title: "The backbone hub uses the most specific row",
+      text: [
+        `Two rows match ${VPS}.`,
+        `The /16 row covers 65,536 addresses. The /24 row covers only 256 addresses.`,
+        `The hub always uses the most specific row. So the letter goes to the VPS provider hub.`,
+      ],
+      env: out("backbone MAC", "provider hub MAC"),
+      read: ["toIp"], changed: ["mac"],
+      table: backbone(1),
+    },
+    {
+      node: 4, dir: "out", title: "The VPS provider hub finds the VPS",
+      text: [
+        `${VPS} is on the local network of this hub. No more hubs are necessary.`,
+        `The hub asks the local network: "Who has ${VPS}?" This question is ARP.`,
+        `The VPS replies with its MAC. The hub puts this MAC on the hand-to label.`,
+      ],
+      env: out("provider hub MAC", "VPS MAC"),
+      read: ["toIp"], changed: ["mac"],
+      table: { title: "ARP table of the VPS provider hub", head: ["IP", "MAC"], rows: [[VPS, "VPS MAC"]], match: 0 },
+    },
+    {
+      node: 5, dir: "out", title: "The VPS gets the letter",
+      text: [
+        `The VPS reads the "From" line: ${HOUSE}, ticket ${d.ticket}.`,
+        `The VPS does not know about your ${d.name.toLowerCase()}. It never sees ${d.ip}.`,
+        `For the reply, the VPS needs nothing more. It uses the "From" line as the new "To" line.`,
+      ],
+      env: out("provider hub MAC", "VPS MAC"),
+      read: ["fromIp", "fromPort"], changed: [],
+      table: null,
+    },
+    {
+      node: 5, dir: "back", title: "The VPS writes the reply",
+      text: [
+        `The VPS swaps the two lines.`,
+        `The reply goes to ${HOUSE}, ticket ${d.ticket}. This is the full destination.`,
+        `Nobody adds the name of your ${d.name.toLowerCase()} to the letter.`,
+      ],
+      env: back("VPS MAC", "provider hub MAC"),
+      read: [], changed: ["mac", "toIp", "toPort", "fromIp", "fromPort"],
+      table: { title: "Routing table of the VPS", head: ["Addresses", "Send to"], rows: [["198.51.100.0/24", "Direct, no hub"], ["Everything else (0.0.0.0/0)", "VPS provider hub"]], match: 1 },
+    },
+    {
+      node: 4, dir: "back", title: "The VPS provider hub sends it to the backbone",
+      text: [
+        `The hub has a row for 203.0.113.0/24. How does it know this row?`,
+        `Your ISP told the internet: "I deliver 203.0.113.0/24." Each hub on the road wrote a row. This system is BGP.`,
+        `So the letter goes to the backbone hub.`,
+      ],
+      env: back("provider hub MAC", "backbone MAC"),
+      read: ["toIp"], changed: ["mac"],
+      table: { title: "Routing table of the VPS provider hub", head: ["Addresses", "Send to"], rows: [["198.51.100.0/24", "Local network"], ["203.0.113.0/24", "Backbone hub"]], match: 1 },
+    },
+    {
+      node: 3, dir: "back", title: "The backbone hub sends it to your ISP",
+      text: [
+        `This is the same table as before. This time the letter goes in the other direction.`,
+        `Only one row matches ${HOUSE}. That row points to your ISP hub.`,
+        `The ticket number is still on the letter. No hub changes it.`,
+      ],
+      env: back("backbone MAC", "ISP hub MAC"),
+      read: ["toIp"], changed: ["mac"],
+      table: backbone(2),
+    },
+    {
+      node: 2, dir: "back", title: "The ISP hub sends it to your house",
+      text: [
+        `${HOUSE} is one of the customers of this ISP.`,
+        `So the hub sends the letter on the line to your house.`,
+        `The hub still does not know your laptop or your phone. It only knows your house.`,
+      ],
+      env: back("ISP hub MAC", "front desk MAC"),
+      read: ["toIp"], changed: ["mac"],
+      table: { title: "Routing table of the ISP hub", head: ["Addresses", "Send to"], rows: [["203.0.113.0/24", "Line to your house"], ["Everything else (0.0.0.0/0)", "Backbone hub"]], match: 0 },
+    },
+    {
+      node: 1, dir: "back", title: "The front desk reads the ticket",
+      text: [
+        `The "To" address is the house. So the front desk must find the correct device.`,
+        `This is the decision point. The front desk reads the ticket: ${d.ticket}.`,
+        `The logbook says: ticket ${d.ticket} belongs to ${d.ip}, port ${d.port}.`,
+        `The front desk writes this address on the "To" line.`,
+      ],
+      env: { macFrom: "ISP hub MAC", macTo: "front desk MAC", toIp: d.ip, toPort: d.port, fromIp: VPS, fromPort: 22 },
+      read: ["toPort"], changed: ["toIp", "toPort"],
+      table: logbook(d),
+    },
+    {
+      node: 1, dir: "back", title: `The front desk finds the MAC of the ${d.name.toLowerCase()}`,
+      text: [
+        `Now the front desk knows the IP: ${d.ip}.`,
+        `It looks in its ARP table for the MAC of this IP.`,
+        `It puts this MAC on the hand-to label. Then it sends the letter on your home network.`,
+      ],
+      env: { macFrom: "front desk MAC", macTo: d.mac, toIp: d.ip, toPort: d.port, fromIp: VPS, fromPort: 22 },
+      read: ["toIp"], changed: ["mac"],
+      table: {
+        title: "ARP table of the front desk",
+        head: ["IP", "MAC"],
+        rows: [["10.10.2.109", "laptop MAC"], ["10.10.2.50", "phone MAC"], ["10.10.2.68", "6c:0d:c4:9f:f9:19 (your TV)"]],
+        match: d.key === "laptop" ? 0 : 1,
+      },
+    },
+    {
+      node: 0, dir: "back", title: `Your ${d.name.toLowerCase()} gets the reply`,
+      text: [
+        `The ${d.name.toLowerCase()} checks the MAC: it is mine. It checks the IP: it is mine.`,
+        `Port ${d.port} belongs to the SSH program. So the data goes to SSH.`,
+        `The ${other.name.toLowerCase()} never sees this letter. Its ticket is ${other.ticket}, not ${d.ticket}.`,
+      ],
+      env: { macFrom: "front desk MAC", macTo: d.mac, toIp: d.ip, toPort: d.port, fromIp: VPS, fromPort: 22 },
+      read: ["mac", "toIp", "toPort"], changed: [],
+      table: null,
+    },
+  ];
+}
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let device = DEVICES.laptop;
+let steps = buildSteps(device);
+let index = 0;
+
+function part(step, key, value) {
+  const cls = step.changed.includes(key) ? "changed" : step.read.includes(key) ? "read" : "";
+  return `<span class="part ${cls}">${esc(value)}</span>`;
+}
+
+function renderEnvelope(step) {
+  const e = step.env;
+  const macCls = step.changed.includes("mac") ? "changed" : step.read.includes("mac") ? "read" : "";
+  return `
+    <div class="sticker">
+      <div class="cap">Hand-to label (MAC), for this hop only</div>
+      <div class="val"><span class="part ${macCls}">${esc(e.macFrom)} → ${esc(e.macTo)}</span></div>
+    </div>
+    <div class="env-row"><span>To</span><span class="val">${part(step, "toIp", e.toIp)} : ${part(step, "toPort", e.toPort)}</span></div>
+    <div class="env-row"><span>From</span><span class="val">${part(step, "fromIp", e.fromIp)} : ${part(step, "fromPort", e.fromPort)}</span></div>`;
+}
+
+function renderTable(t) {
+  if (!t) return `<div class="no-table">This device is the end of the road. It uses no table at this step.</div>`;
+  const head = t.head.map((h) => `<th>${esc(h)}</th>`).join("");
+  const rows = t.rows.map((r, i) => {
+    const cls = i === t.match ? "match" : i === t.also ? "also" : "";
+    return `<tr class="${cls}">${r.map((c) => `<td class="mono">${esc(c)}</td>`).join("")}</tr>`;
+  }).join("");
+  return `<table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function render() {
+  const step = steps[index];
+  $("route").innerHTML = NODES(device).map((n, i) => `
+    <li class="${i === step.node ? "here" : ""}" ${i === step.node ? 'aria-current="step"' : ""}>
+      <span class="postmark">${i + 1}</span>
+      <span><strong>${esc(n.name)}</strong><span class="addr">${esc(n.addr)}</span></span>
+    </li>`).join("");
+  const dir = $("dir");
+  dir.className = "dir " + step.dir;
+  dir.textContent = step.dir === "out" ? "Request: going out from your house" : "Reply: coming back to your house";
+  $("step-num").textContent = index + 1;
+  $("step-title").textContent = step.title;
+  $("step-text").innerHTML = step.text.map((t) => `<p>${esc(t)}</p>`).join("");
+  $("envelope").innerHTML = renderEnvelope(step);
+  $("table-title").textContent = step.table ? step.table.title : "Table used at this hop";
+  $("table").innerHTML = renderTable(step.table);
+  $("count").textContent = `Step ${index + 1} of ${steps.length}`;
+  $("prev").disabled = index === 0;
+  $("next").textContent = index === steps.length - 1 ? "Start again" : "Next hop";
+  const panel = $("step");
+  panel.classList.remove("fade");
+  void panel.offsetWidth;
+  panel.classList.add("fade");
+  history.replaceState(null, "", `#s=${index + 1}&d=${device.key}`);
+}
+
+function go(delta) {
+  index = index === steps.length - 1 && delta > 0 ? 0 : Math.max(0, Math.min(steps.length - 1, index + delta));
+  render();
+}
+
+$("next").addEventListener("click", () => go(1));
+$("prev").addEventListener("click", () => go(-1));
+document.addEventListener("keydown", (ev) => {
+  if (ev.target instanceof Element && ev.target.matches("input, textarea")) return;
+  if (ev.key === "ArrowRight") go(1);
+  if (ev.key === "ArrowLeft") go(-1);
+});
+document.querySelectorAll("input[name=device]").forEach((r) => r.addEventListener("change", () => {
+  device = DEVICES[r.value];
+  steps = buildSteps(device);
+  render();
+}));
+
+$("ticket-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const raw = $("ticket").value.trim();
+  const out = $("result");
+  const n = Number(raw);
+  if (raw === "" || !Number.isInteger(n) || n < 1 || n > 65535) {
+    out.className = "result drop";
+    out.textContent = "A ticket is a port number. Type a whole number from 1 to 65535.";
+    return;
+  }
+  const owner = Object.values(DEVICES).find((x) => x.ticket === n);
+  if (owner) {
+    out.className = "result ok";
+    out.textContent = `Ticket ${n} is in the logbook. The front desk writes ${owner.ip} : ${owner.port} on the "To" line and gives the letter to your ${owner.name.toLowerCase()}.`;
+  } else {
+    out.className = "result drop";
+    out.textContent = `Ticket ${n} is not in the logbook. The front desk does not know the owner, so it discards the letter. This is why a stranger cannot start a connection to your laptop.`;
+  }
+});
+
+const params = new URLSearchParams(location.hash.slice(1));
+if (DEVICES[params.get("d")]) {
+  device = DEVICES[params.get("d")];
+  document.querySelector(`input[name=device][value=${device.key}]`).checked = true;
+  steps = buildSteps(device);
+}
+const s = Number(params.get("s"));
+if (Number.isInteger(s) && s >= 1 && s <= steps.length) index = s - 1;
+render();
+</script>
+</body>
+</html>
