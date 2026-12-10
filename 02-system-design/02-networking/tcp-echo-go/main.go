@@ -44,33 +44,24 @@ func ms(d time.Duration) float64 {
 	return float64(d.Microseconds()) / 1000
 }
 
+type loggingWriter struct {
+	conn  net.Conn
+	start time.Time
+}
+
+func (w loggingWriter) Write(p []byte) (int, error) {
+	fmt.Printf("%8.3fms sending back %d bytes\n", ms(time.Since(w.start)), len(p))
+
+	return w.conn.Write(p)
+}
+
 func handleConnection(conn net.Conn) {
 	defer conn.Close()
 
-	// this is basically "io.Copy" internal loop, but we add logging for seeing the 32kb gets written each chunk for TCP
-	start := time.Now()
-	buf := make([]byte, 32*1024)
-	total, chunks := 0, 0
-
-	for {
-		n, err := conn.Read(buf)
-		if n > 0 {
-			readAt := time.Since(start)
-			if _, werr := conn.Write(buf[:n]); werr != nil {
-				fmt.Println("write failed:", werr)
-				return
-			}
-			chunks++
-			total += n
-			fmt.Printf("chunk #%-4d recv %6d B at %8.3fms | sent back at %8.3fms | total %d\n",
-				chunks, n, ms(readAt), ms(time.Since(start)), total)
-		}
-		if err != nil {
-			if err != io.EOF {
-				fmt.Println("read failed:", err)
-			}
-			fmt.Printf("done: %d bytes in %d chunks, %.3fms\n", total, chunks, ms(time.Since(start)))
-			return
-		}
+	writer := loggingWriter{
+		conn:  conn,
+		start: time.Now(),
 	}
+
+	io.Copy(writer, conn)
 }
