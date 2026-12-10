@@ -22,7 +22,8 @@ float addFloat(float a, float b){
 
 // example template class
 //
-// a templated class, basically can use the `templated` data types into the methods or functions inside of it
+// a templated class, basically can use the `templated`
+// data types into the methods or functions inside of it
 template <typename T>
 class Calculator {
 public:

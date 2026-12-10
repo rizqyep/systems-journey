@@ -1,0 +1,29 @@
+#include <iostream>
+#include <list>
+
+// // Basic Lists code here :
+// void printList(std::list<int>& listData){
+//     for(std::list<int>::iterator it = listData.begin(); it != listData.end(); it++){
+//         // "it" will return pointer of each item,
+//         // so we need to derefernce it to see the value
+//         std::cout << *it << std::endl;
+//     }
+// }
+
+// int main(){
+//     std::list<int> listOfInt;
+
+//     // adding to the back of the list
+//     listOfInt.push_back(5);
+//     listOfInt.push_back(6);
+//     listOfInt.push_front(4);
+//     // it should show 4, 5, 6
+//     printList(listOfInt);
+
+//     std::cout << "After deleting begin" << std::endl;
+//     // deleting from list, easy
+//     listOfInt.erase(listOfInt.begin());
+//     printList(listOfInt);
+
+//     return 0;
+// }
